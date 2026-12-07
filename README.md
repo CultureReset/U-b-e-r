@@ -1,191 +1,54 @@
-# URUS
+# U-b-e-r (URUS)
 
-A working prototype of a two-sided mobility marketplace — ride-hailing and
-delivery — built as **six products over one live world**.
+**What it is:** a front-end-only prototype of a two-sided ride-hailing and delivery marketplace, named URUS in the code (`package.json` name `urus`, repo name `U-b-e-r`). It is a React + TypeScript + Vite app of about 20,000 lines with no backend. **What it does:** it runs one simulated city (Bogotá) as a single shared world and shows six products over it: Rides, Eats, Driver, Merchant, Business and Ops. A ride requested in Rides becomes a real job in the dispatch engine, shows up as an offer in Driver and moves a vehicle along a routed path that Ops sees on its map. **Status:** working prototype. `npm run dev` serves it, and I ran the tests here: all 99 passed (4 files). All 10 commits are from 2026-08-30.
 
-Everything the product depends on (money, geography, catalogue shape, policy,
-branding, population) resolves from `config/`. There are no business values
-written inside `src/`. Swap a config file and the market, the price, the menu,
-the fleet or the brand changes everywhere at once.
+## Where it fits
 
----
+Standalone. It is a model of how an Uber-style marketplace works, written to be config-driven, and is not part of the box (no Ghost, approvals, Paperclip or phone). The product doc `user-owned-environment-briefing` lists `U-b-e-r` as a "surface" that consumes the warehouse and never writes it, but nothing in this code connects to the warehouse. Its only external contract is the REST data adapter scaffold.
 
-## What's in it
+## How it works
 
-| Surface | Audience | What it does |
-| --- | --- | --- |
-| **Rides** (`/rider`) | Consumer | Search a destination, plan a multi-stop trip, compare every tier quoted against the same route, pay, apply promos, schedule, book on a business profile, track the driver live, share the trip, use safety tools, chat, cancel, rate and tip. |
-| **Eats** (`/eats`) | Consumer | Browse live storefronts, customise items through the merchant's own modifier groups, build a cart, choose delivery speed and dropoff preference, check out, then track the kitchen and the courier. |
-| **Driver** (`/driver`) | Earner | Go online into the real dispatch pool, receive scored offers with a decision countdown, run trips *and* deliveries stage by stage, see earnings from the shared ledger, cash out, chase quests, read the demand map, manage vehicle, documents and product opt-ins. |
-| **Merchant** (`/merchant`) | Business | Live order queue, per-line substitutions, menu and modifier management, hours, minimums, packaging, auto-accept, busy mode, payouts and insights. |
-| **Business** (`/business`) | Business | Enterprise travel programme: budget, departmental spend, journey ledger with receipts, approvals queue, live travel policy, member administration, five reports with CSV export, consolidated invoice. |
-| **Ops** (`/admin`) | Internal | Live map of every vehicle and job, surge heat, a dispatch inspector that shows *why* each earner was or wasn't offered a job, supply and demand analytics, platform finance, the raw event log, and a configuration inspector. |
+1. `src/main.tsx` boots the app. `src/app/router.tsx` builds routes from `config/app.config.ts` (`rider`, `eats`, `driver`, `merchant`, `business`, `admin`; a disabled surface disappears). `Shell.tsx` provides the header and surface switcher, `DeviceFrame.tsx` draws phone chrome for consumer and earner surfaces, `ConsoleLayout.tsx` is the full-width layout for Merchant, Business and Ops, and `WorldControls.tsx` holds the clock (pause, speed 0.5x to 12x, Reseed).
+2. All business values come from `config/` (brand, app, market, products, pricing, fleet, catalog, payments, org, seed). The README claim is "no business values in `src/`"; the last commit moved four leaked values into config and pinned them with tests.
+3. `src/data/seed/` generates the whole world from one seed (`places`, `zones`, `people`, `merchants`, `orgs`, `history`). `src/data/ports/index.ts` defines `WorldState` and the `DataProvider` contract. The memory adapter keeps state in `localStorage` (debounced, version-checked); the REST adapter implements the same methods against `GET/PUT/DELETE /world` and `POST /world/seed` and falls back to local generation if the API is unreachable.
+4. `src/platform/store.ts` (zustand) holds the one `WorldState`; `simLoop.ts` ticks it; `hooks.ts` gives selectors; `actions/` has the human actions per surface (`rider`, `eats`, `driver`, `merchant`, `business`, `admin`).
+5. `src/core/` is the pure domain: `geo` (haversine, bearings, polygons), `routing` (generated road graph, A* router), `pricing` (one itemised quote engine for rider price, courier pay, merchant commission and invoices), `dispatch` (eligibility, weighted scoring, offer waves), `lifecycle` (trip and order state machines with actor permissions), `events` (typed bus with an audit log), `sim` (`tick()` as a pure reducer: movement, queues, offers, demand, settlement), `types` and `util` (seeded RNG, ids).
+6. `src/surfaces/*` are the six UIs; `src/ui/` is the design system (`primitives`, `components`, `Icon`, `Map` SVG renderer with a `MapProvider` seam for a real basemap, `styles.css`).
 
-The point is that these are **not six mock-ups**. Requesting a ride in Rides
-creates a real job, which dispatch scores against the real fleet, which appears
-as an offer in Driver, which — once accepted — moves a real vehicle along a
-routed path that the rider watches in real time and Ops sees on the map. Place
-an order in Eats and it lands in the Merchant queue awaiting a human to accept
-it, which starts the kitchen clock the customer's ETA is derived from.
+## What's inside
 
----
+| Path | Contents |
+|---|---|
+| `config/` | 10 config files plus `index.ts`: `brand`, `app` (surfaces, feature flags, locale, currency, simulation, data adapter, `restBaseUrl` `/api`), `market` (Bogotá zones, landmarks, road parameters), `products` (ride and delivery tiers), `pricing` (rate cards, surge, pay split), `fleet`, `catalog` (merchant archetypes, modifiers), `payments`, `org`, `seed` |
+| `src/core/` | Pure domain engines described above (about 3,000 lines; `sim/index.ts` is 1,153) |
+| `src/data/` | Ports, memory and REST adapters, seed generators |
+| `src/platform/` | Store, tick loop, theming (`theme.ts`), formatting, hooks, per-surface actions |
+| `src/surfaces/` | `rider` (search, booking flow, trip tracker), `eats` (item sheet, order tracker), `driver` (offer card, active job), `merchant`, `business`, `admin` |
+| `src/ui/`, `src/app/` | Design system and map; shell, router, device and console chrome |
+| `tests/` | Vitest: `pricing` (23), `routing` (17), `marketplace`, `actions` (99 tests in total across 4 files) |
+| `index.html`, `public/favicon.svg`, `vite.config.ts` (aliases `@core`, `@data`, `@platform`, `@ui`, `@surfaces`, `@app`, `@config`; dev server host on port 5173), `vitest.config.ts`, `tsconfig.json`, `package.json`, `package-lock.json` | App shell and build config |
+| `tsconfig.tsbuildinfo` | A committed TypeScript build cache file (generated) |
 
-## Running it
+## Run / deploy
 
-```bash
+```
 npm install
 npm run dev        # http://localhost:5173
-npm run build      # typecheck + production build
-npm run test       # core engine tests
+npm run build      # tsc -b && vite build
+npm test           # vitest run
+npm run typecheck
 ```
 
-The world simulation runs from a single clock in the app header. Pause it and
-every surface freezes at the same instant — which is how you hand one job from
-rider to earner to merchant and inspect each side of it. The speed control
-(½× to 12×) advances simulated time; **Reseed** regenerates the entire world
-from config.
+Dependencies: react 18, react-router-dom 6, zustand 4; dev: vite 5, vitest 2, typescript 5, playwright (listed but I found no use of it in the repo files). No Docker, CI or deploy config. No environment variables: configuration is in `config/*.ts`. To use a real backend, set `dataAdapter: 'rest'` and `restBaseUrl` in `config/app.config.ts`.
 
----
+## Last month
 
-## Architecture
+No commits since 2026-11-07. The entire history is 10 commits by Matthew Johnson on 2026-08-30 (default branch `claude/uber-prototype-rebuild-wvt994`): scaffold of config and core engines; world generator, adapters, simulation and platform layer; design system, map and rider surface; eats and driver surfaces plus three marketplace fixes; merchant console; business console; operations console and a supply coverage fix; the README with a 93-case test suite; fee scoping and map fitting; and moving four leaked business values into config. The only other remote branch is `claude/repo-code-analysis-y4n1k7` (not inspected).
 
-```
-config/                 the only place business values live
-  brand · app · market · products · pricing · fleet · catalog · payments · org · seed
+## Gaps and risks
 
-src/core/               pure domain, framework-free
-  geo/                  haversine, bearings, polygons, projection, simplification
-  routing/              road-graph generation + A* shortest-time router
-  pricing/              itemised quote engine: surge, fees, promos, tax, pay split
-  dispatch/             eligibility filtering, weighted scoring, offer waves
-  lifecycle/            trip and order state machines with actor permissions
-  events/               typed event bus with an append-only audit log
-  sim/                  the world clock: movement, queues, offers, demand, settlement
-  util/                 seeded RNG, ids, numeric helpers
-
-src/data/
-  ports/                WorldState + the DataProvider contract
-  adapters/memory/      in-memory + debounced localStorage persistence
-  adapters/rest/        REST scaffold — swap in a real backend, change nothing else
-  seed/                 world generation: places, people, merchants, orgs, history
-
-src/platform/           store, tick loop, runtime theming, formatting, actions, hooks
-src/ui/                 design system, shared domain components, map renderer
-src/surfaces/           the six products
-src/app/                shell, router, device and console chrome
-```
-
-### Design decisions worth knowing
-
-**One world, many views.** A single store holds one `WorldState`. Every surface
-is a selector over it. There is no per-surface mock data, so the surfaces cannot
-disagree.
-
-**The simulation is a pure reducer.** `core/sim/tick()` takes a `WorldState` and
-returns a new one. It never touches React, so the same logic would run on a
-server unchanged. Actions issued by a human (a rider requesting, an earner
-accepting) run through the *same* internal functions the simulator applies to AI
-participants — the human is exempted from the automatic paths, not special-cased
-into a parallel one.
-
-**Geography is generated, not shipped.** Each market declares a grid size,
-jitter, arterial spacing and prune ratio; the road graph is derived from that,
-and the router plans on the same graph the map draws. So a car visibly turns
-where its route turns, with no tile server, no API key and no network. `MapProvider`
-in `ui/Map.tsx` marks the seam where a real basemap (Mapbox, MapLibre, Google)
-would slot in beneath the existing lat/lng overlay.
-
-**Money has one implementation.** `core/pricing` produces every quote in the
-product — the rider's price picker, the courier's payout, the merchant's
-commission, the enterprise invoice and the replayed history are all the same
-engine reading the same rate cards. Change `pricing.config.ts` and every number
-in the product moves together.
-
-**The world is deterministic.** Everything is generated from one seed, so a given
-config always produces an identical market. That is what makes a marketplace
-bug reproducible.
-
-**Storage is behind a port.** `appConfig.dataAdapter` selects the binding. The
-in-memory adapter persists to `localStorage` and invalidates on a schema-version
-bump; the REST adapter implements the same four methods against an API and falls
-back to local generation when the backend is unreachable.
-
----
-
-## Making it yours
-
-Nothing below requires touching a component.
-
-| To change | Edit |
-| --- | --- |
-| Colours, typography, radii, per-surface accents | `config/brand.config.ts` |
-| Which surfaces exist, feature flags, locale, currency, units, simulation speed | `config/app.config.ts` |
-| Cities, geography, zones, road density, congestion curves, tax, regulation | `config/market.config.ts` |
-| Ride and delivery tiers, capacity, eligibility, dispatch constraints | `config/products.config.ts` |
-| Rate cards, fees, surge curve, earner pay split, cancellation rules | `config/pricing.config.ts` |
-| Vehicle classes, earner tiers, certifications, quests, onboarding documents | `config/fleet.config.ts` |
-| Merchant archetypes, menu shapes, modifier groups, browse categories, hours | `config/catalog.config.ts` |
-| Payment instruments, promotions, payout and commission rules | `config/payments.config.ts` |
-| Enterprise policy rules, expense codes, roles, reports | `config/org.config.ts` |
-| How many earners, riders, merchants, orgs and how much history to generate | `config/seed.config.ts` |
-
-Adding a **new ride tier** is one entry in `products.config.ts` plus a rate card
-in `pricing.config.ts`. It appears in the rider's picker, the earner's opt-in
-list, the ops product-mix chart and the enterprise policy editor automatically.
-
-Adding a **new city** is one entry in `market.config.ts`. The road network,
-addresses, zones, surge and the entire population generate from it.
-
-Adding a **merchant type** is one archetype in `catalog.config.ts`; the generator
-instantiates as many concrete storefronts as the market needs, each with its own
-name, prices, hours and availability.
-
-### Pointing it at a real backend
-
-1. Set `dataAdapter: 'rest'` and `restBaseUrl` in `config/app.config.ts`.
-2. Implement `GET/PUT/DELETE /world` and `POST /world/seed` against the
-   `WorldState` shape in `src/data/ports/index.ts`.
-
-The adapter falls back to local generation if the API is unreachable, so the
-prototype stays demonstrable while the backend is being built.
-
----
-
-## What this is, and what it isn't
-
-It is a **complete working model of how Uber's business works** — the marketplace
-mechanics, the economics and all six product surfaces, running live against one
-another. It is **not a clone of Uber the company's software**. Missing, by design:
-
-- **No accounts or auth.** Identity is a pointer into the world; each surface has
-  a switcher for who you are acting as.
-- **No payment processing.** `payment.captured` is an event and a ledger row, not
-  a transaction — no processor, authorisation hold, refund or chargeback flow.
-- **No real geography.** Streets are generated from each market's parameters, so
-  you cannot route to a real address or read real traffic. Swapping in a real
-  basemap and routing service is a defined seam (`MapProvider`), not a rewrite.
-- **No backend.** The REST adapter satisfies the storage port but the server
-  behind it does not exist yet.
-- **One language.** Business values are all config-driven, but interface copy is
-  written in the components; there is no translation layer.
-- **Narrower than the real thing.** No freight, transit, rentals, teen accounts,
-  reserve, or the operational systems around them — support tooling, fraud and
-  risk, insurance, background-check integrations, per-market tax filing.
-
-## Known limits
-
-Within what is built, a few things are deliberately simplified:
-
-- **Vehicles ignore each other.** There is congestion by hour of day and by road
-  class, but no car-following, no signals and no collision.
-- **Payments are ledger entries.** There is no processor, no authorisation hold
-  and no chargeback flow — `payment.captured` is an event, not a transaction.
-- **No accounts or auth.** Identity is a session pointer into the world; the
-  switchers in each surface change who you are acting as.
-- **Niche products can strand.** Assist, Moto and Black have thin fleets by
-  design, so an occasional request finds nobody in range even after retries. The
-  dispatch inspector shows exactly why; raising `supplyWeight` or certification
-  prevalence in `fleet.config.ts` fixes it.
-- **Batched deliveries are modelled but not driven.** The eligibility rules,
-  cargo capacity and stop sequencing exist; the simulator does not yet assign a
-  second order to a courier mid-run.
+- No accounts or auth (each surface has a "who am I" switcher), no real payment processing (`payment.captured` is an event and ledger row), no real geography (roads are generated), no backend (the REST adapter has no server behind it), English-only copy.
+- Vehicles do not interact (no car-following or collisions); niche products (Assist, Moto, Black) can strand a request; batched deliveries are modelled but not driven by the simulator.
+- The default branch is a `claude/...` branch, not `main`.
+- The README previously said 93 tests; the current count is 99.
+- No committed secrets seen.
